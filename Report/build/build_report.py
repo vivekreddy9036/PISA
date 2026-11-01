@@ -20,10 +20,12 @@ def main():
         m.build(doc, registry)
 
     fm_start = mark_front_matter_start(doc)
-    front_matter.build(doc, registry)
-    boundary = doc.add_paragraph()
+    front_matter.build_cover(doc)
+    cover_boundary = doc.add_paragraph()
+    front_matter.build_rest(doc, registry)
+    roman_boundary = doc.add_paragraph()
 
-    finalize_layout(doc, fm_start, boundary)
+    finalize_layout(doc, fm_start, cover_boundary, roman_boundary)
 
     doc.save(PASS1)
     print("pass1 saved:", PASS1)

@@ -15,6 +15,7 @@ Project-Report formatting rules (see Report/Guidlines_Images):
   - All figures/tables centred
 """
 import os
+import copy
 from docx import Document
 from docx.shared import Pt, Mm, Cm, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
@@ -24,6 +25,7 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
 FONT = "Times New Roman"
+TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "AmritaTemplate.docx")
 
 
 # --------------------------------------------------------------------------
@@ -141,7 +143,27 @@ class Registry:
 # --------------------------------------------------------------------------
 
 def new_document():
-    doc = Document()
+    """Load the official Amrita template so every named style (Chapter
+    Label, Heading 1/2/3, Front Matter Heading, Running Text, Caption,
+    Table Text, Strong1, List Paragraph) is reused exactly as defined
+    there — then strip its placeholder body content, leaving just the
+    trailing sectPr (page geometry / arabic body section) to build into."""
+    doc = Document(TEMPLATE_PATH)
+    body = doc.element.body
+    trailing_sect_pr = body.find(qn('w:sectPr'))
+    for el in list(body):
+        if el is not trailing_sect_pr:
+            body.remove(el)
+    # Strip header/footer references inherited from the template's own
+    # section so the later 3-way split (cover / roman / arabic) doesn't
+    # have all three deep-copied sectPr elements silently share — and
+    # overwrite — the same underlying footer part. Each split-off section
+    # then gets its own independent footer the first time its `.footer`
+    # is touched (is_linked_to_previous starts True == no reference yet).
+    for tag in ('w:headerReference', 'w:footerReference'):
+        for el in trailing_sect_pr.findall(qn(tag)):
+            trailing_sect_pr.remove(el)
+
     section = doc.sections[0]
     section.page_width = Mm(210)
     section.page_height = Mm(297)
@@ -149,18 +171,6 @@ def new_document():
     section.bottom_margin = Inches(1)
     section.left_margin = Inches(1)
     section.right_margin = Inches(1)
-
-    normal = doc.styles['Normal']
-    normal.font.name = FONT
-    normal.font.size = Pt(12)
-    rpr = normal.element.get_or_add_rPr()
-    rfonts = rpr.find(qn('w:rFonts'))
-    if rfonts is None:
-        rfonts = OxmlElement('w:rFonts')
-        rpr.append(rfonts)
-    for attr in ('w:ascii', 'w:hAnsi', 'w:eastAsia', 'w:cs'):
-        rfonts.set(qn(attr), FONT)
-    normal.paragraph_format.space_after = Pt(0)
 
     return doc, section
 
@@ -170,53 +180,38 @@ def new_document():
 # --------------------------------------------------------------------------
 
 def add_chapter(doc, registry, number, title, page_break_before=True):
-    p = doc.add_paragraph()
+    p = doc.add_paragraph(style='Chapter Label')
     if page_break_before:
         p.paragraph_format.page_break_before = True
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_after = Pt(6)
     r1 = p.add_run(f"CHAPTER {number}")
     _set_run_font(r1)
-    r1.bold = True
-    r1.font.size = Pt(14)
-    r1.add_break()
-    r2 = p.add_run(title.upper())
+
+    p2 = doc.add_paragraph(style='Heading 1')
+    r2 = p2.add_run(title.upper())
     _set_run_font(r2)
-    r2.bold = True
-    r2.font.size = Pt(14)
-    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
 
     bm = f"BK_CH{number}"
-    add_bookmark(p, bm, registry.next_bm_id())
+    add_bookmark(p2, bm, registry.next_bm_id())
     registry.toc.append(dict(level=1, number=str(number), title=title.upper(), bookmark=bm))
-    return p
+    return p2
 
 
 def add_major_heading(doc, registry, title, bookmark):
     """REFERENCES / APPENDICES — same visual weight as a chapter heading but
     with no 'CHAPTER N' prefix and no chapter number of its own."""
-    p = doc.add_paragraph()
+    p = doc.add_paragraph(style='Heading 1')
     p.paragraph_format.page_break_before = True
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_after = Pt(14)
     r = p.add_run(title.upper())
     _set_run_font(r)
-    r.bold = True
-    r.font.size = Pt(14)
     add_bookmark(p, bookmark, registry.next_bm_id())
     registry.toc.append(dict(level=1, number="", title=title.upper(), bookmark=bookmark))
     return p
 
 
 def add_appendix_heading(doc, registry, letter, title):
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    p.paragraph_format.space_before = Pt(14)
-    p.paragraph_format.space_after = Pt(6)
+    p = doc.add_paragraph(style='Heading 2')
     r = p.add_run(f"APPENDIX {letter} — {title.upper()}")
     _set_run_font(r)
-    r.bold = True
-    r.font.size = Pt(12)
     bm = f"BK_APPX_{letter}"
     add_bookmark(p, bm, registry.next_bm_id())
     registry.toc.append(dict(level=2, number=f"App. {letter}", title=title.upper(), bookmark=bm))
@@ -224,16 +219,10 @@ def add_appendix_heading(doc, registry, letter, title):
 
 
 def add_division(doc, registry, chapter, div, title):
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    p.paragraph_format.space_before = Pt(14)
-    p.paragraph_format.space_after = Pt(6)
-    p.paragraph_format.keep_with_next = True
+    p = doc.add_paragraph(style='Heading 2')
     number = f"{chapter}.{div}"
-    r = p.add_run(f"{number} {title.upper()}")
+    r = p.add_run(f"{number}. {title.upper()}")
     _set_run_font(r)
-    r.bold = True
-    r.font.size = Pt(12)
 
     bm = f"BK_DIV{chapter}_{div}"
     add_bookmark(p, bm, registry.next_bm_id())
@@ -242,16 +231,10 @@ def add_division(doc, registry, chapter, div, title):
 
 
 def add_subdivision(doc, registry, chapter, div, sub, title):
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    p.paragraph_format.space_before = Pt(10)
-    p.paragraph_format.space_after = Pt(4)
-    p.paragraph_format.keep_with_next = True
+    p = doc.add_paragraph(style='Heading 3')
     number = f"{chapter}.{div}.{sub}"
-    r = p.add_run(f"{number} {title}")
+    r = p.add_run(f"{number}. {title}")
     _set_run_font(r)
-    r.bold = True
-    r.font.size = Pt(12)
 
     bm = f"BK_SUB{chapter}_{div}_{sub}"
     add_bookmark(p, bm, registry.next_bm_id())
@@ -259,13 +242,14 @@ def add_subdivision(doc, registry, chapter, div, sub, title):
     return p
 
 
-def add_para(doc, text, indent=True, space_after=8, align=None):
-    p = doc.add_paragraph()
-    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
-    p.paragraph_format.space_after = Pt(space_after)
-    p.alignment = align if align is not None else WD_ALIGN_PARAGRAPH.JUSTIFY
-    if indent:
-        p.paragraph_format.first_line_indent = Cm(1)
+def add_para(doc, text, indent=True, space_after=None, align=None):
+    p = doc.add_paragraph(style='Running Text')
+    if space_after is not None:
+        p.paragraph_format.space_after = Pt(space_after)
+    if align is not None:
+        p.alignment = align
+    if not indent:
+        p.paragraph_format.first_line_indent = Cm(0)
     _add_runs_with_inline_bold(p, text)
     return p
 
@@ -290,12 +274,16 @@ def _add_runs_with_inline_bold(paragraph, text):
 
 
 def add_bullet(doc, text, level=0):
-    p = doc.add_paragraph(style='List Bullet')
+    # The template doesn't define Word's built-in 'List Bullet' style, so
+    # use 'List Paragraph' (which it does define) with a manual bullet
+    # glyph + hanging indent instead of relying on a numbering definition.
+    p = doc.add_paragraph(style='List Paragraph')
     p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
     p.paragraph_format.space_after = Pt(4)
-    p.paragraph_format.left_indent = Cm(1 + 0.6 * level)
-    for r in list(p.runs):
-        p._p.remove(r._r)
+    p.paragraph_format.left_indent = Cm(1 + 0.6 * level + 0.5)
+    p.paragraph_format.first_line_indent = Cm(-0.5)
+    bullet_run = p.add_run("•\t")
+    _set_run_font(bullet_run)
     _add_runs_with_inline_bold(p, text)
     return p
 
@@ -304,39 +292,50 @@ def add_bullet(doc, text, level=0):
 # Tables & figures (centred; caption above table / below figure)
 # --------------------------------------------------------------------------
 
-def _style_cell_text(cell, text, bold=False, size=12, align=WD_ALIGN_PARAGRAPH.LEFT):
+def _style_cell_text(cell, text, bold=False, size=None, align=WD_ALIGN_PARAGRAPH.LEFT):
     cell.text = ""
     p = cell.paragraphs[0]
+    p.style = 'Table Text'
     p.alignment = align
-    p.paragraph_format.space_after = Pt(2)
     r = p.add_run(str(text))
     _set_run_font(r)
     r.bold = bold
-    r.font.size = Pt(size)
+    if size is not None:
+        r.font.size = Pt(size)
 
 
 def add_table_caption(doc, registry, chapter, title, bookmark_prefix="BK_TBL"):
     number = registry.next_table_number(chapter)
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_before = Pt(10)
-    p.paragraph_format.space_after = Pt(4)
-    r = p.add_run(f"Table {number}: {title}")
+    p = doc.add_paragraph(style='Caption')
+    r = p.add_run(f"Table {number}. {title}")
     _set_run_font(r)
-    r.bold = True
-    r.font.size = Pt(12)
     bm = f"{bookmark_prefix}{number.replace('.', '_')}"
     add_bookmark(p, bm, registry.next_bm_id())
     registry.tables.append(dict(number=number, title=title, bookmark=bm))
     return number
 
 
-def add_table(doc, rows, header=True, widths=None, font_size=11):
+def _set_table_borders(table):
+    """The template doesn't define Word's built-in 'Table Grid' style, so
+    draw a plain single-line grid directly via tblBorders instead."""
+    tbl_pr = table._tbl.tblPr
+    borders = OxmlElement('w:tblBorders')
+    for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        el = OxmlElement(f'w:{edge}')
+        el.set(qn('w:val'), 'single')
+        el.set(qn('w:sz'), '4')
+        el.set(qn('w:space'), '0')
+        el.set(qn('w:color'), '000000')
+        borders.append(el)
+    tbl_pr.append(borders)
+
+
+def add_table(doc, rows, header=True, widths=None, font_size=None):
     n_rows = len(rows)
     n_cols = len(rows[0])
     table = doc.add_table(rows=n_rows, cols=n_cols)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    table.style = 'Table Grid'
+    _set_table_borders(table)
     for ri, row in enumerate(rows):
         for ci, val in enumerate(row):
             cell = table.cell(ri, ci)
@@ -377,13 +376,9 @@ def add_figure_with_caption(doc, registry, chapter, title, image_path, width=5.8
         run = p.add_run(f"[missing image: {image_path}]")
         _set_run_font(run)
 
-    cap = doc.add_paragraph()
-    cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    cap.paragraph_format.space_after = Pt(10)
-    r = cap.add_run(f"Figure {number}: {title}")
+    cap = doc.add_paragraph(style='Caption')
+    r = cap.add_run(f"Figure {number}. {title}")
     _set_run_font(r)
-    r.bold = True
-    r.font.size = Pt(12)
     bm = f"BK_FIG{number.replace('.', '_')}"
     add_bookmark(cap, bm, registry.next_bm_id())
     registry.figures.append(dict(number=number, title=title, bookmark=bm))
@@ -391,7 +386,7 @@ def add_figure_with_caption(doc, registry, chapter, title, image_path, width=5.8
 
 
 def add_reference(doc, number, text):
-    p = doc.add_paragraph()
+    p = doc.add_paragraph(style='List Paragraph')
     p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
     p.paragraph_format.space_after = Pt(8)
     p.paragraph_format.left_indent = Cm(1.0)
@@ -479,40 +474,47 @@ def reorder_front_matter_first(doc, front_matter_start_index):
         sect_pr.addprevious(el)
 
 
-def split_front_matter_section(doc, boundary_paragraph):
-    """Insert a section break at the end of `boundary_paragraph` (the last
-    paragraph of the front matter block), turning it into section 1
-    (front matter) with the document's existing trailing sectPr becoming
-    section 2 (chapters). Returns (front_matter_sectPr, body_sectPr)."""
-    import copy
+def _insert_section_break(doc, boundary_paragraph):
+    """Deep-copy the document's current trailing sectPr and append it to
+    `boundary_paragraph`'s pPr, splitting off everything before it into
+    its own new section. Strips pgNumType so the caller sets it fresh."""
     body = doc.element.body
     trailing_sect_pr = body.find(qn('w:sectPr'))
-    front_sect_pr = copy.deepcopy(trailing_sect_pr)
-    # strip any leftover pgNumType/footer refs so we set them fresh below
+    new_sect_pr = copy.deepcopy(trailing_sect_pr)
     for tag in ('w:pgNumType',):
-        el = front_sect_pr.find(qn(tag))
+        el = new_sect_pr.find(qn(tag))
         if el is not None:
-            front_sect_pr.remove(el)
+            new_sect_pr.remove(el)
     pPr = boundary_paragraph._p.get_or_add_pPr()
-    pPr.append(front_sect_pr)
-    return front_sect_pr, trailing_sect_pr
+    pPr.append(new_sect_pr)
+    return new_sect_pr
 
 
-def finalize_layout(doc, front_matter_start_index, boundary_paragraph):
-    """Full pipeline: reorder front matter to the start, split into two
-    sections, number them (i, ii, iii ... / 1, 2, 3 ...), and add centred
-    page-number footers to both. Returns (front_section, body_section)."""
+def finalize_layout(doc, front_matter_start_index, cover_boundary_paragraph, roman_boundary_paragraph):
+    """Full pipeline: reorder front matter to the start, split into three
+    sections (cover / roman front matter / arabic body), number them, and
+    add centred page-number footers to the roman and arabic sections (the
+    cover stays unnumbered, matching the template). Returns (cover_section,
+    front_section, body_section)."""
     reorder_front_matter_first(doc, front_matter_start_index)
-    front_sect_pr, _ = split_front_matter_section(doc, boundary_paragraph)
 
-    # re-read sections now that the xml has two sectPr elements
-    front_section = doc.sections[0]
-    body_section = doc.sections[1]
+    # Insert the two section breaks in document order (cover boundary comes
+    # first physically, so split it off first; the roman boundary split then
+    # separates the remaining roman-front-matter block from the arabic body).
+    _insert_section_break(doc, cover_boundary_paragraph)
+    _insert_section_break(doc, roman_boundary_paragraph)
+
+    cover_section = doc.sections[0]
+    front_section = doc.sections[1]
+    body_section = doc.sections[2]
 
     set_page_number_format(front_section, 'lowerRoman', start=1)
     set_page_number_format(body_section, 'decimal', start=1)
 
     for s in (front_section, body_section):
         add_centered_page_number_footer(s)
+    # Cover section: give it its own blank footer (no PAGE field) so it
+    # does not inherit/share whatever the roman section's footer becomes.
+    cover_section.footer.is_linked_to_previous = False
 
-    return front_section, body_section
+    return cover_section, front_section, body_section

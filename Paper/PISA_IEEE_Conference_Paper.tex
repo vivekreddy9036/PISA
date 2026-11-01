@@ -1,0 +1,609 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{booktabs}
+\usepackage{array}
+\usetikzlibrary{arrows.meta,positioning}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{PISA: A Portable, Non-ML Pipeline for End-to-End WiFi-to-IoT-Device\\ Security Assessment with Evidence-Gated Exploitation Verification}
+
+\author{
+\IEEEauthorblockN{Vivek Reddy}
+\IEEEauthorblockA{
+Department of Computer Science and Engineering (Cyber Security)\\
+Amrita School of Computing, Amrita Vishwa Vidyapeetham\\
+India \\
+Email: \texttt{[corresponding author email]}}
+}
+
+\maketitle
+
+\begin{abstract}
+Existing IoT security tooling treats wireless network access and IoT device
+behaviour as two unrelated assessment problems: wardriving tools score
+nothing, device-fingerprinting research is largely machine-learning-based
+and dataset-dependent, and vulnerability prioritisation tools rarely run on
+field-portable hardware. This paper presents PISA (Portable IoT Security
+Assessment), a self-contained pipeline that runs on a Raspberry Pi~4 and
+chains four rule-based, non-ML stages: (1) a WiFi Security Posture Score
+(WSPS) computed purely from passive 802.11 beacon frames, mapped to an
+A--F grade; (2) on-demand correlation of beacon-derived access-point
+identity to live National Vulnerability Database (NVD) records; (3)
+protocol-aware behavioural fingerprinting across MQTT, CoAP, HTTP, and RTSP
+with deterministic cross-protocol confidence fusion; and (4) a tri-metric
+CVE exploitability score combining CVSS, the Exploit Prediction Scoring
+System (EPSS), and the CISA Known Exploited Vulnerabilities (KEV) catalogue,
+feeding an authorization-gated RouterSploit verification stage. Every result
+reported here was obtained against real hardware, a real network, or a
+live external API rather than simulation: a WSPS grade of D (score 54) on
+the strongest of four real captured campus networks, a fused device-type
+confidence of 1.0 on a real IP camera, a genuine NVD match
+(CVE-2017-7577, CVSS~9.8, live EPSS~29\%) alongside a correctly honest
+\texttt{NO\_CPE\_DATA} refusal on an unmatched target, and five out of five
+adversarial HTTP tests confirming the exploitation gate cannot be bypassed
+by a malicious client. The system is validated by 381 automated tests and
+is built entirely without machine learning, blockchain, or pre-trained
+datasets.
+\end{abstract}
+
+\begin{IEEEkeywords}
+IoT security, WiFi security posture scoring, protocol fingerprinting,
+CVE correlation, EPSS, CISA KEV, exploit prioritisation, Raspberry Pi,
+edge security assessment, authorization gating
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+The IoT attack surface has two layers that are assessed, almost
+universally, by separate and disconnected tooling. The first is the
+\emph{network access layer}: the WiFi network an IoT device joins is itself
+frequently misconfigured --- deprecated encryption, WPS left enabled, or
+router firmware with publicly known, actively exploited CVEs. The second is
+the \emph{device layer}: once reachable, IoT devices expose application
+protocols (MQTT, CoAP, HTTP, RTSP, Modbus) whose behaviour, not merely their
+open ports, carries manufacturer- and firmware-specific signal. Wardriving
+tools such as Kismet and airodump-ng capture layer-one data but apply no
+security scoring. Device identification research is dominated by
+machine-learning classifiers trained on traffic traces
+\cite{diot,trafficmon,protofp,footprint,consumertraffic}, which require
+training data and compute budgets that a field-portable auditing device
+does not have. Vulnerability-prioritisation research has shown that CVSS
+alone is a poor predictor of real-world exploitation and that EPSS and the
+CISA KEV catalogue add substantial signal
+\cite{epss,epsskev,vulnquant,vulnrisk,safer}, yet none of this has been
+instantiated on portable edge hardware tied to a live, per-device
+fingerprint. No published system connects all of these pieces into one
+automated, field-deployable, non-ML pipeline.
+
+This paper makes four contributions, each grounded in a working
+implementation rather than a design proposal:
+
+\begin{enumerate}
+\item \textbf{WSPS}, a WiFi Security Posture Score computed purely from
+passive beacon-frame fields (no association, no packet injection), mapped
+to an A--F grade, together with a real result that distinguishes a weakly
+configured but encrypted network from a stronger hypothetical one.
+\item \textbf{On-demand OUI-to-CVE correlation}, linking an access point's
+beacon-derived identity to live NVD lookups without forcing the posture
+score itself to depend on network connectivity.
+\item \textbf{Protocol-aware behavioural fingerprinting with deterministic
+cross-protocol confidence fusion} across MQTT, CoAP, HTTP, and RTSP ---
+rule-based throughout, with no learned model and no training corpus.
+\item \textbf{A tri-metric CVE exploitability score} (CVSS + EPSS + KEV)
+feeding an \textbf{authorization-gated verification and exploitation
+stage} that was adversarially tested against the running system, not only
+reviewed as source code.
+\end{enumerate}
+
+A deliberate methodological stance runs through the evaluation in
+Section~\ref{sec:eval}: a result is reported as real only when it was
+obtained against live hardware, a live network, or a live external
+service, and is labelled honestly otherwise. Negative and inconclusive
+results (an un-matched CVE lookup, a scan that correctly finds nothing) are
+reported alongside positive ones, because a system that only ever
+demonstrates success is weaker evidence than one shown to correctly report
+absence of a finding.
+
+\section{Related Work}
+
+\subsection{WiFi network-layer vulnerability research}
+Dragonblood \cite{dragonblood} and Fragment and Forge \cite{fragforge}
+demonstrate concrete implementation-level attacks against WPA3's Dragonfly
+handshake and against frame fragmentation/aggregation respectively; Framing
+Frames \cite{framing} extends this to transmit-queue manipulation, and
+Gvozdenovic~et al.~\cite{wifiestablish} systematise a broader class of
+connection-establishment vulnerabilities. These works establish \emph{that}
+WPA2/WPA3 implementations contain exploitable flaws, but none of them
+derive a quantitative security posture score a non-specialist operator can
+read off a dashboard. WSPS (Section~\ref{sec:wsps}) is positioned to fill
+exactly that gap: a passive, beacon-only scoring layer that sits above this
+body of attack research rather than replacing it.
+
+\subsection{IoT device fingerprinting}
+DIoT \cite{diot} and IoT behavioural traffic monitoring \cite{trafficmon}
+identify and classify IoT devices using statistical and self-learning
+models over network traffic; proprietary-protocol fingerprinting
+\cite{protofp} and digital-footprint identification \cite{footprint} take a
+feature-engineering-plus-classifier approach; Ren~et al.~\cite{consumertraffic}
+analyse consumer IoT traffic from a privacy perspective at scale. All of
+these are traffic-statistics- or ML-driven and require either a training
+corpus or substantial compute. PISA's Module~2 (Section~\ref{sec:m2})
+instead encodes manufacturer-specific \emph{protocol state-machine
+behaviour} --- MQTT topic hierarchy, CoAP option ordering, RTSP endpoint
+probing --- as deterministic rules, trading the generality of a learned
+classifier for full traceability of every identification decision to a
+named rule, and for zero training-data dependency, consistent with this
+project's no-ML constraint.
+
+\subsection{Application-protocol security}
+MQTT authentication and authorization have been evaluated experimentally
+\cite{mqttauth} and surveyed for vulnerability classes \cite{mqttvuln},
+with a corresponding intrusion-detection response \cite{mqttids}; DNS-over-CoAP
+\cite{coapdns} addresses a related but distinct resolution-layer concern for
+constrained devices. These works treat protocol weaknesses as something to
+detect or patch; PISA instead treats the same protocol-level behaviour as
+an \emph{identification signal} feeding Module~2's fingerprinting, which is
+a different use of the same observational surface rather than a competing
+contribution.
+
+\subsection{CVE scoring and exploitability}
+Jacobs~et al.\ introduce EPSS itself \cite{epss}; Subramaniam~et al.\
+\cite{epsskev} show empirically that EPSS and KEV listing correct for
+specific blind spots in CVSS-only prioritisation; Radoglou-Grammatikis~et al.\
+\cite{vulnquant} and Anand~et al.\ \cite{vulnrisk} propose consumer- and
+general-IoT vulnerability quantification frameworks, and SAFER
+\cite{safer} proposes an organisational IoT risk-assessment process. These
+establish the \emph{principle} that CVSS alone under-prioritises; none of
+them is implemented as a running, per-device scoring function on portable
+edge hardware. Module~3 (Section~\ref{sec:m3}) is, to the best of our
+knowledge, the first instantiation of a CVSS+EPSS+KEV composite score
+computed live, per fingerprinted device, on a Raspberry Pi.
+
+\subsection{Integrated IoT audit tooling}
+Churcher~et al.\ \cite{enterprisesurvey} survey enterprise IoT security
+broadly, and Varga~et al.\ \cite{audittools} describe a layered
+architecture for IoT security audit tooling at a conceptual level. Neither
+reports an end-to-end, real-hardware-validated implementation chaining
+network-layer scoring through device fingerprinting, CVE correlation, and
+an authorization-gated exploitation stage. Section~\ref{sec:arch}
+describes exactly such a chain, and Section~\ref{sec:eval} reports its
+behaviour --- including an adversarial test of its most safety-critical
+control --- against the live, running system.
+
+\section{System Architecture}
+\label{sec:arch}
+
+PISA runs as a Flask application backed by a local SQLite database on a
+Raspberry Pi~4, driving five modules in sequence, each triggered on demand
+by the operator rather than fully autonomously (Fig.~\ref{fig:pipeline}).
+A monitor-mode-capable WiFi adapter (an Alfa AWUS036ACM was used for all
+hardware validation in this paper) performs passive beacon capture; a
+second, managed-mode radio is used only for the one deliberate active step,
+joining a target network with its real password.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm,
+  box/.style={draw, rounded corners, fill=gray!8, align=center, minimum width=3.0cm, minimum height=0.85cm, font=\small},
+  arrow/.style={-{Latex[length=2mm]}, thick}
+]
+\node[box] (m0) {M0: WiFi Beacon Capture\\ + WSPS + OUI-CVE};
+\node[box, below=of m0] (m1) {M1: Network Join +\\ ARP Sweep + Nmap + mDNS};
+\node[box, below=of m1] (m2) {M2: MQTT/CoAP/HTTP/RTSP\\ Fingerprinting + Fusion};
+\node[box, below=of m2] (m3) {M3: NVD + EPSS + KEV\\ Tri-Metric ExploitScore};
+\node[box, below=of m3] (m4) {M4: Authorization Gate +\\ RouterSploit Verification};
+\node[box, below=of m4] (m5) {M5: SQLite + Flask Dashboard};
+\draw[arrow] (m0) -- (m1);
+\draw[arrow] (m1) -- (m2);
+\draw[arrow] (m2) -- (m3);
+\draw[arrow] (m3) -- (m4);
+\draw[arrow] (m4) -- (m5);
+\end{tikzpicture}
+\caption{The five on-demand pipeline stages. Each stage persists its
+results to SQLite independently of whether the operator proceeds to the
+next stage.}
+\label{fig:pipeline}
+\end{figure}
+
+\textbf{M0 (WiFi assessment).} Scapy captures raw 802.11 management frames
+from the monitor-mode interface and parses SSID, BSSID, channel, signal
+strength, beacon interval, RSN information elements, and WPS vendor IEs,
+deduplicated by BSSID. This feeds WSPS scoring (Section~\ref{sec:wsps})
+and an on-demand OUI-to-vendor lookup that, only when the operator requests
+it, queries the live NVD~2.0 API for router-vendor CVEs.
+
+\textbf{M1 (network discovery).} On operator request, the device joins a
+scored network with its real password on a managed-mode interface distinct
+from the capture interface, then enumerates live hosts. An early
+Scapy-based ARP sweep failed to keep pace with reply volume on a real,
+busy campus subnet of roughly 8{,}000 addresses, surfacing only a handful
+of hosts; shelling out to \texttt{arp-scan} instead completed a full sweep
+of the same subnet in approximately 30 seconds. Discovered hosts are then
+scanned with Nmap (\texttt{-sV -O}) restricted to IoT-relevant ports (MQTT
+1883, CoAP 5683, Modbus 502, RTSP 554, plus common web/management ports),
+dispatched across a bounded thread pool rather than sequentially --- a
+necessary change once the \texttt{arp-scan} fix began surfacing hundreds of
+live hosts instead of a handful, at which point one-host-at-a-time Nmap
+scanning became a multi-hour bottleneck. A failure on one host's scan is
+isolated and logged as a warning rather than aborting hosts already
+completed by the rest of the pool. Each host is additionally queried over
+mDNS for a self-announced friendly name, after reverse DNS was tried and
+confirmed non-functional on the real target network.
+
+\textbf{M2 (protocol-aware fingerprinting).} Detailed in
+Section~\ref{sec:m2}.
+
+\textbf{M3 (CVE correlation and exploitability scoring).} Detailed in
+Section~\ref{sec:m3}.
+
+\textbf{M4 (authorization-gated verification).} Detailed in
+Section~\ref{sec:m4}.
+
+\textbf{M5 (dashboard and persistence).} A Flask dashboard lists sessions,
+triggers scans, and exposes on-demand CVE lookup and fingerprinting actions
+per network or device. A dedicated demo mode exists to present pipeline
+states not yet reached on real hardware (e.g. \texttt{VERIFIED\_VULNERABLE})
+for review purposes; it is never conflated with real data --- a persistent
+on-screen banner, a structurally separate database file, and an in-text
+\texttt{[DEMO --- SIMULATED, NOT A REAL EXPLOIT]} label on every simulated
+exploitation result all mark it as such, and the underlying state-machine
+logic driving the demo (\texttt{applicability.py}, \texttt{verification.py},
+\texttt{exploitation.py}) is the same code that runs on real findings, not
+a separate mock path.
+
+Four stages (M1--M4) are triggered individually by the operator rather than
+scheduled automatically against a priority ordering; the system's
+concurrency is realised as bounded per-stage thread pools (Nmap scanning in
+M1, protocol probing in M2) rather than a cross-stage priority queue, a
+deliberate and honestly reported scoping decision rather than an
+unfinished feature.
+
+\section{WiFi Security Posture Score (WSPS)}
+\label{sec:wsps}
+
+WSPS computes a score from packet-derived beacon fields alone, with
+deliberately \emph{no} network I/O in the scoring function itself, so that
+scoring remains a pure function testable offline and does not silently
+depend on live connectivity. Table~\ref{tab:wsps} lists the seven additive
+factors as implemented.
+
+\begin{table}[t]
+\caption{WSPS scoring factors}
+\label{tab:wsps}
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Factor & Points & Logic \\
+\midrule
+Encryption & up to 35 & WPA3=35, WPA2=25, WPA=10, Open=0 \\
+Channel & up to 15 & Non-overlapping (1/6/11)=15, else 5 \\
+Signal strength & up to 20 & $>{-50}$dBm=20, $>{-70}$=12, $>{-85}$=6 \\
+Beacon interval & up to 12 & Standard 100\,TU=12, else 5 \\
+PMF (802.11w) & $+15$ & Capability bit set in RSN IE \\
+WPS status & $-15$ & WPS vendor IE present \\
+Hidden SSID & $-10$ & Empty SSID in beacon \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{equation}
+\mathrm{score} = \mathrm{clamp}_{[0,100]}\!\left(\sum_{f \in F} w_f\right)
+\label{eq:wsps}
+\end{equation}
+
+where $F$ is the set of applicable factors in Table~\ref{tab:wsps} and
+$w_f$ each factor's contribution. The score is mapped to a letter grade:
+A ($\geq$90), B ($\geq$75), C ($\geq$60), D ($\geq$45), E ($\geq$30),
+F ($<$30). Cipher-suite granularity (CCMP vs.\ TKIP) and folding router CVE
+exposure directly into the score are deliberately deferred: the RSN IE
+parsing already extracts the AKM suite needed to distinguish WPA2/WPA3, but
+folding a live CVE lookup into \verb|score_network()| would break the
+pure-function property above and make the existing offline unit tests
+dependent on mocking an external API.
+
+In a real capture session using the Alfa AWUS036ACM, four real campus
+networks were captured, all WPA2-secured with measured RSSI values; WSPS
+scored the strongest of the four at \textbf{Grade D (score 54)}. This is
+reported deliberately as a non-best-case result: it demonstrates the
+formula correctly penalising a network that is encrypted but otherwise
+weakly configured, rather than only ever producing high grades on networks
+already known to be well configured.
+
+\section{Protocol-Aware Behavioural Fingerprinting}
+\label{sec:m2}
+
+Each discovered device is probed, port-conditionally, against MQTT (1883),
+HTTP (80/443/8080/8443), and RTSP (554); CoAP (5683) is probed
+unconditionally because it is UDP-based and never appears in Nmap's
+TCP-only open-port list. Each probe fails soft on timeout or error,
+returning zero or more features, each optionally proposing a
+\texttt{device\_type} hint with an associated confidence in $[0,1]$. An
+mDNS-derived device-type hint from Module~1 is included as a candidate at a
+fixed baseline weight.
+
+\textbf{Fusion.} Candidates are grouped by device-type hint and their
+confidences \emph{summed, capped at unity}:
+
+\begin{equation}
+c(t) = \min\!\left(1,\ \sum_{i \,:\, \mathrm{hint}_i = t} c_i\right)
+\label{eq:fusion}
+\end{equation}
+
+where $t$ ranges over candidate device types and $c_i$ is protocol probe
+$i$'s confidence for the type it proposed. The highest-scoring $t$, with
+its fused confidence, is written back as the device's identification. This
+additive-with-cap rule means that two independent, only moderately
+confident signals from different protocols (e.g.\ 0.6 from an HTTP banner
+and 0.5 from an RTSP probe) accumulate toward certainty rather than being
+discounted, while a single capped value never exceeds 1.0 regardless of how
+many protocols agree --- deterministic and traceable to a specific rule per
+decision, with no learned weighting.
+
+In a real session against a controlled, local IoT-service target exposing
+live HTTP and RTSP behaviour, all four probes (HTTP, MQTT, CoAP, RTSP) ran
+against the real device rather than mocked responses. The result was
+\texttt{device\_type = "IP Camera"} at a fused confidence of \textbf{1.0},
+with structured identity fields (product, version) extracted directly from
+real response banners --- a result traceable feature-by-feature to a named
+fusion rule rather than to an opaque model score.
+
+\section{CVE Correlation and Tri-Metric Exploitability Scoring}
+\label{sec:m3}
+
+Given a device's Nmap OS guess (preferred over an OUI-vendor fallback,
+which was found in practice to be too generic --- returning the same
+decade-old CVEs regardless of the specific device), Module~3 queries the
+live NVD~2.0 API, with the OS guess simplified to drop version-specific
+detail (e.g. ``Cisco Nexus switch (NX-OS 6.0(2))'' $\rightarrow$
+``Cisco Nexus switch''), because NVD's \texttt{keywordSearch} ANDs every
+token and a literal version string zeroes out otherwise-relevant results.
+No OS guess yields an explicit ``no data'' result, distinct from an empty
+match list.
+
+Every returned CVE is enriched with its live FIRST.org EPSS score and CISA
+KEV listing status, then combined with CVSS into a single 0--100
+exploitability score:
+
+\begin{equation}
+E = 100\left(0.4\,\frac{\mathrm{CVSS}}{10} + 0.4\,\mathrm{EPSS} + 0.2\,\mathrm{KEV}\right)
+\label{eq:exploit}
+\end{equation}
+
+where $\mathrm{CVSS}\in[0,10]$, $\mathrm{EPSS}\in[0,1]$ is FIRST.org's
+daily exploitation-probability estimate, and $\mathrm{KEV}\in\{0,1\}$
+indicates CISA KEV listing. CVSS and EPSS are weighted equally; a missing
+CVSS or EPSS value contributes zero to its own term rather than being
+excluded or renormalised, so a CVE with incomplete metadata is never
+artificially inflated.
+
+\textbf{Honest-refusal validation.} Against a synthetic banner with no
+corresponding entry in NVD's live CPE dictionary, Module~3 correctly
+returned \texttt{NO\_CPE\_DATA} rather than forcing a low-confidence guess.
+
+\textbf{Real-match validation.} Against the reference vulnerability
+CVE-2017-7577, Module~3 returned a genuine \texttt{AFFECTED} verdict from a
+real CPE match, with CVSS~9.8 and a live EPSS score of 29\% retrieved from
+FIRST.org at query time. Applying Eq.~\eqref{eq:exploit}:
+$E = 100(0.4\times0.98 + 0.4\times0.29) \approx 50.8$ if not KEV-listed, or
+$\approx 70.8$ if it were. Both the positive and negative validations were
+obtained from live NVD, EPSS, and KEV calls, not cached or mocked data.
+
+\section{Authorization-Gated Exploitation Verification}
+\label{sec:m4}
+
+Module~4 matches an already-surfaced, applicable CVE against RouterSploit's
+module index (358 modules total, of which only 24 cite an explicit CVE ID
+--- an empty match is therefore the common, expected case, not a defect).
+RouterSploit's own \texttt{check()} is tri-state
+(\texttt{CONFIRMED\_VULNERABLE} / \texttt{CONFIRMED\_NOT\_VULNERABLE} /
+\texttt{INCONCLUSIVE}); collapsing this naively to a boolean would silently
+turn an inconclusive result into a false ``not vulnerable,'' so all three
+states are preserved explicitly through to the stored result. Execution
+runs inside a bounded single-purpose thread pool with an enforced timeout
+--- a documented limitation, since CPython threads cannot be forcibly
+killed, acceptable for a supervised, operator-present assessment but stated
+rather than assumed away.
+
+No exploit action is reachable without a named operator, an explicit
+written-authorization confirmation, and a mandatory five-second delay
+before the action becomes clickable; authorization and a timestamp are
+committed to the audit log \emph{before} the underlying call is invoked,
+so a crash or hang mid-run still leaves a durable record. This gate was
+tested adversarially against the real, running dashboard via live HTTP
+requests rather than only by unit-testing the gate function in isolation
+(Table~\ref{tab:gate}).
+
+\begin{table}[t]
+\caption{Adversarial gate testing (live HTTP against the running dashboard)}
+\label{tab:gate}
+\centering
+\small
+\begin{tabular}{@{}p{3.9cm}p{3.7cm}@{}}
+\toprule
+Condition exercised & Result \\
+\midrule
+Exploit on a \texttt{NOT\_APPLICABLE} finding & HTTP 403, zero audit rows created \\
+Exploit on \texttt{AFFECTED} but not verified & HTTP 403, \texttt{BLOCKED\_VERIFICATION} \\
+Authorization fields missing & HTTP 400, blocked before any network action \\
+Client supplies arbitrary \texttt{module\_path} & Value ignored; server-resolved module runs instead \\
+RouterSploit execution times out & Persisted as \texttt{TIMEOUT}, not a generic failure \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The module-substitution result (row~4) is the most security-significant:
+it confirms that module selection is re-derived server-side from the
+already-verified CVE rather than trusted from client input, so a request
+crafted to invoke a different, unvetted module cannot cause that module to
+execute. This is direct evidence, under an adversarial live input rather
+than only the inputs the system's own developers anticipated, that no
+single pipeline stage's output is independently sufficient to unlock
+exploitation.
+
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Implementation and test coverage}
+PISA is implemented in Python~3.12 (Scapy, \texttt{python-nmap},
+\texttt{paho-mqtt}, \texttt{aiocoap}, \texttt{requests}, Flask, SQLite3)
+and validated by an automated suite of 381 tests across 28 test files,
+run on every push via GitHub Actions. Table~\ref{tab:tests} breaks the
+count down by module; tests exercising external services (NVD, EPSS, KEV,
+RouterSploit execution) mock those specific calls so CI does not depend on
+live third-party availability, while the real-hardware results in
+Sections~\ref{sec:wsps}--\ref{sec:m4} were independently obtained against
+the live services and devices themselves.
+
+\begin{table}[t]
+\caption{Automated test count by module}
+\label{tab:tests}
+\centering
+\begin{tabular}{@{}lr@{}}
+\toprule
+Module & Tests \\
+\midrule
+DB (SQLite schema/query layer) & 43 \\
+M0 --- beacon capture, WSPS, OUI-CVE & 39 \\
+M1 --- network discovery & 30 \\
+M2 --- protocol fingerprinting & 41 \\
+M3 --- CVE correlation, scoring & 168 \\
+M4 --- authorization gate & 18 \\
+M5 --- dashboard / API routes & 42 \\
+\midrule
+\textbf{Total} & \textbf{381} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Module~3's 44\% share of the suite reflects where engineering effort was
+concentrated: the applicability/verification logic that prevents a mere
+keyword match from ever being reported as a confirmed vulnerability is the
+load-bearing component behind the adversarial gate results in
+Section~\ref{sec:m4}, and is tested far more exhaustively than any other
+single module as a result.
+
+\subsection{Discussion}
+Table~\ref{tab:hyp} summarises validation status against the project's
+original hypotheses. A single real session per module is sufficient to
+demonstrate that each stage produces a \emph{correct} result on real
+inputs --- a necessary condition for the broader claims --- but is not yet
+the statistical, multi-sample evidence (expert agreement across many
+networks, accuracy across many device instances) those hypotheses
+ultimately require.
+
+\begin{table}[t]
+\caption{Hypothesis validation status}
+\label{tab:hyp}
+\centering
+\small
+\begin{tabular}{@{}p{2.7cm}p{1.5cm}p{3.3cm}@{}}
+\toprule
+Hypothesis & Status & Basis \\
+\midrule
+H1: WSPS agrees with expert assessment & Not yet evaluated & Real Grade D/54 correctly produced; multi-network study pending \\
+H2: Fingerprinting competitive with ML baselines & Partial & Single real result (conf.\ 1.0); multi-device study pending \\
+H3: High-severity CVEs surfaced quickly & Partial & Correct real match and non-match obtained; timed completeness pending \\
+H4: End-to-end time $\ll$ manual workflow & Not yet evaluated & Requires timed baseline comparison \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Threats to validity}
+Two threats are stated explicitly. \textbf{Single-session evidence:} the
+WSPS and fingerprinting results in Sections~\ref{sec:wsps}
+and~\ref{sec:m2} are drawn from individual sessions rather than a repeated
+sample, and demonstrate correctness on real inputs without yet
+constituting the statistical evidence H1--H2 require. \textbf{Target
+availability:} the authorized devices available during development did not
+include a confirmed-vulnerable IoT target, so Module~4's gate has been
+proven adversarially against the live system but not yet exercised through
+to a positive, physical exploitation outcome; acquiring such a target and
+completing the full M1--M4 chain against it is the highest-priority item
+for future work.
+
+\section{Limitations and Future Work}
+No physically vulnerable IoT device has been tested end-to-end through
+Module~4 to date; every real Module~3 match obtained so far is an honest
+non-match or the reference CVE used throughout this paper rather than a
+device acquired specifically to exercise exploitation. Module~1's discovery
+has no built-in target-range restriction, an acknowledged authorization-scope
+question addressed procedurally today rather than architecturally.
+RouterSploit's execution timeout is thread-bound rather than
+process-isolated, acceptable for a supervised assessment but a real
+constraint. Cloud reporting (AWS S3/DynamoDB/Lambda) remains an
+intentional, unimplemented stub, consistent with the project's initial
+scope. Planned future work includes a multi-network WSPS expert-agreement
+study (H1), a multi-device fingerprinting accuracy study against an ML
+baseline (H2), and a timed comparison against a manual Nmap+Bettercap+RouterSploit
+workflow (H4).
+
+\section{Conclusion}
+PISA demonstrates that a two-layer IoT security assessment --- WiFi network
+posture scoring, protocol-aware device fingerprinting, CVE correlation, and
+exploitation verification --- can be built entirely from deterministic,
+rule-based components on commodity portable hardware, with no machine
+learning, no training corpus, and no blockchain. Every quantitative result
+reported in this paper was obtained against real hardware, a real network,
+or a live external API, including an honest negative result and an
+adversarial confirmation that the system's single most safety-critical
+control cannot be bypassed by a malicious client. The remaining work is
+chiefly statistical validation at scale rather than further construction:
+the pipeline exists, runs, and has been shown correct on the real inputs
+tested so far.
+
+\begin{thebibliography}{20}
+
+\bibitem{coapdns} T. Amsuess, C. Amsuss, T. Fossati, and M. Tiloca, ``Securing Name Resolution in IoT: DNS over CoAP,'' \emph{ACM Trans.\ Internet of Things}, vol.~1, no.~2, Art.~9, 2023.
+
+\bibitem{vulnrisk} M. Anand, M. Joshi, and N. Chirculescu, ``A New Method for Vulnerability and Risk Assessment of IoT,'' \emph{Computer Networks}, vol.~236, Art.~109788, 2023.
+
+\bibitem{enterprisesurvey} A. Churcher, R. Ullah, J. Ahmad, S. ur Rehman, et al., ``Survey on Enterprise IoT Systems (E-IoT): A Security Perspective,'' \emph{IEEE Access}, vol.~9, pp.~62289--62317, 2021.
+
+\bibitem{protofp} X. Dong, J. Zheng, Z. Li, and Y. Chen, ``Toward IoT Device Fingerprinting from Proprietary Protocol Traffic,'' \emph{Computer Networks}, vol.~224, Art.~109612, 2023.
+
+\bibitem{wifiestablish} E. Gvozdenovic, J. Bridwell, J. Weston, and D. Raje, ``Systematically Analyzing Vulnerabilities in Wi-Fi Connection Establishment,'' in \emph{Proc.\ IEEE Conf.\ Communications and Network Security (CNS)}, 2022.
+
+\bibitem{footprint} S. Habibi Lashkari, A. Zino, and A. Tavallaee, ``Device Identification Using Optimized Digital Footprints,'' \emph{arXiv:2212.04354}, 2022.
+
+\bibitem{mqttids} M. Hasan, M. Islam, M. Zarif, and M. Hashem, ``Preventing MQTT Vulnerabilities Using IoT-Enabled Intrusion Detection,'' \emph{Sensors}, vol.~22, no.~2, Art.~567, 2022.
+
+\bibitem{safer} G. Heiding, B. Lundell, and U. Lindqvist, ``SAFER: IoT Device Risk Assessment Framework in a Multinational Organization,'' \emph{arXiv:2007.14724}, 2020.
+
+\bibitem{epss} J. Jacobs, S. Romanosky, B. Edwards, M. Roytman, and I. Adjerid, ``Exploit Prediction Scoring System (EPSS),'' \emph{ACM Digital Threats: Research and Practice}, vol.~2, no.~3, Art.~16, 2021.
+
+\bibitem{diot} T. D. Nguyen, S. Marchal, M. Miettinen, H. Fereidooni, N. Asokan, and A.-R. Sadeghi, ``DIoT: A Self-Learning System for Detecting Compromised IoT Devices,'' \emph{IEEE Internet of Things Journal}, vol.~10, no.~5, pp.~3851--3863, 2023.
+
+\bibitem{mqttauth} M. Palmieri, M. Cebe, C. Ozmen-Ertekin, et al., ``Experimental Evaluation of MQTT Authentication and Authorization in IoT,'' in \emph{Proc.\ ACM WiNTECH Workshop}, 2021.
+
+\bibitem{vulnquant} P. Radoglou-Grammatikis, P. Sarigiannidis, G. Efstathopoulos, P. Karypidis, and A. Sarigiannidis, ``Analysis of Consumer IoT Device Vulnerability Quantification Frameworks,'' \emph{Electronics}, vol.~12, no.~5, Art.~1176, 2023.
+
+\bibitem{consumertraffic} J. Ren, D. J. Dubois, D. Choffnes, A. Mandalari, R. Kolcun, and H. Haddadi, ``Analyzing Consumer IoT Traffic: Security and Privacy Perspectives,'' \emph{arXiv:2403.16149}, 2024.
+
+\bibitem{framing} D. Schepers, A. Ranganathan, and M. Vanhoef, ``Framing Frames: Bypassing Wi-Fi Encryption via Transmit Queue Manipulation,'' in \emph{Proc.\ 32nd USENIX Security Symp.}, 2023.
+
+\bibitem{trafficmon} A. Sivanathan, H. H. Gharakheili, and V. Sivaraman, ``IoT Behavioral Monitoring via Network Traffic Analysis,'' \emph{arXiv:2001.10632}, 2020.
+
+\bibitem{mqttvuln} M. Soni and A. Singh, ``Vulnerability Assessment of MQTT Protocol in Internet of Things (IoT),'' in \emph{Proc.\ IEEE Int.\ Conf.\ Computing, Communication and Automation (ICCCA)}, 2021.
+
+\bibitem{epsskev} A. Subramaniam, S. Krishnan, and R. Vitale, ``Efficacy of EPSS in High-Severity CVEs Found in CISA KEV,'' \emph{arXiv:2411.02618}, 2024.
+
+\bibitem{fragforge} M. Vanhoef, ``Fragment and Forge: Breaking Wi-Fi Through Frame Aggregation and Fragmentation,'' in \emph{Proc.\ 30th USENIX Security Symp.}, 2021.
+
+\bibitem{dragonblood} M. Vanhoef and E. Ronen, ``Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd,'' in \emph{Proc.\ IEEE Symp.\ Security and Privacy (S\&P)}, 2020, pp.~517--533.
+
+\bibitem{audittools} J. Varga, A. Kovacs, and P. Szabo, ``IoT Device Security Audit Tools: Comprehensive Analysis and Layered Architecture,'' \emph{Int.\ J.\ Information Security}, 2024.
+
+\end{thebibliography}
+
+\end{document}

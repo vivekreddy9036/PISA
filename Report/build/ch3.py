@@ -208,8 +208,8 @@ def build(doc, registry):
         ["FR-8", "Protocol behavioural fingerprinting (MQTT/CoAP/HTTP/RTSP) with fusion", "M2", "Implemented"],
         ["FR-9", "Device CVE correlation, enriched with EPSS + CISA KEV + exploit score", "M0 / M3", "Implemented"],
         ["FR-10", "Authorized exploit verification via RouterSploit, with audit logging", "M4", "Implemented"],
-        ["FR-12", "PMKID / EAPOL handshake capture (passive mode)", "M0", "Implemented, passive only"],
         ["FR-11", "Cloud reporting — AWS sync and automated PDF generation", "AWS", "Planned"],
+        ["FR-12", "PMKID / EAPOL handshake capture (passive mode)", "M0", "Implemented, passive only"],
     ], widths=[0.7, 3.4, 0.9, 1.5])
     add_table_with_caption(doc, registry, CH, "Non-functional requirements summary (v1)", [
         ["ID", "Requirement", "Status"],

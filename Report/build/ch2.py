@@ -271,7 +271,7 @@ def build(doc, registry):
         ["[16]", "Soni & Singh", "2021", "IEEE ICCCA", "M2 — MQTT probe design basis"],
         ["[11]", "Palmieri et al.", "2021", "ACM WiNTECH", "M2 — MQTT no-auth prevalence statistic"],
         ["[7]", "Hasan et al.", "2022", "MDPI Sensors", "M2 — MQTT exploit-pattern catalogue"],
-        ["[1]", "Amsuess et al.", "2023", "ACM SIGCOMM", "M2 — CoAP resource-discovery probe design"],
+        ["[1]", "Amsuess et al.", "2023", "ACM TIoT", "M2 — CoAP resource-discovery probe design"],
         ["[9]", "Jacobs et al.", "2021", "ACM DTRAP", "M3 — EPSS exploit-prediction scoring"],
         ["[17]", "Subramaniam et al.", "2024", "arXiv", "M3 — tri-metric scoring justification"],
         ["[12]", "Radoglou-Grammatikis et al.", "2023", "MDPI Electronics", "M3 — scoring-framework landscape"],

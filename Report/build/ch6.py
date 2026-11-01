@@ -13,15 +13,14 @@ def build(doc, registry):
         "tri-metric CVE correlation, and gated exploit verification into a single pipeline on commodity, "
         "field-deployable hardware. Chapter 1 established that no existing tool closes the specific gap "
         "between network-layer and device-layer IoT security assessment; Chapter 2 grounded that claim "
-        "in twenty peer-reviewed and pre-print sources and positioned PISA against nine named prior "
+        "in twenty peer-reviewed and pre-print sources and positioned PISA against eight named prior "
         "tools and platforms; Chapter 3 formalized the problem into research questions, five specific "
         "novelty claims, and a requirements specification; Chapter 4 described the resulting six-module "
         "architecture in full; and Chapter 5 reported, honestly and with limitations stated proactively, "
-        "what has actually been validated against real hardware, real networks, and real external APIs "
-        "as of this review."
+        "what has actually been validated against real hardware, real networks, and real external APIs."
     ))
     add_para(doc, (
-        "Every module proposed at the start of this phase — M0 through M5 — is implemented, covered by "
+        "Every module proposed for this project — M0 through M5 — is implemented, covered by "
         "an automated test suite of 381 tests, and has been exercised at least once against real, "
         "non-synthetic conditions rather than only against mocked data. The one component explicitly out "
         "of scope, cloud reporting, remains an intentional, clearly labelled stub rather than an "
@@ -58,26 +57,24 @@ def build(doc, registry):
                     "verification, shown in Chapter 5 to correctly block every unauthorized or "
                     "under-evidenced exploitation attempt tried against the live running system.")
 
-    add_division(doc, registry, CH, 3, "Roadmap to the Final Review")
+    add_division(doc, registry, CH, 3, "Limitations and Recommended Next Steps")
     add_para(doc, (
-        "The work remaining before the final project review is organized into five phases, summarized "
-        "in Table 6.1. These follow directly from the limitations stated proactively in Section 5.6 "
-        "rather than introducing new scope at this stage."
+        "The limitations stated proactively in Section 5.6 point to four concrete next steps for "
+        "extending this work, summarized in Table 6.1."
     ))
-    add_table_with_caption(doc, registry, CH, "Roadmap to the final review", [
-        ["Phase", "Goal"],
-        ["A", "Acquire the identified physical vulnerable IoT target hardware"],
-        ["B", "Run the complete, real, positive M1-M4 chain on real hardware — real CPE match, real AFFECTED verdict, real VERIFIED_VULNERABLE result, real authorized exploitation"],
-        ["C", "Deploy the full pipeline onto a Raspberry Pi 4 in its target field form factor"],
-        ["D", "Expand the verified-exploit registry beyond its current entries, each vetted with the same rigour as the existing ones"],
-        ["E", "Final report and full end-to-end demonstration rehearsal"],
+    add_table_with_caption(doc, registry, CH, "Recommended next steps", [
+        ["Step", "Goal"],
+        ["1", "Acquire the identified physical vulnerable IoT target hardware"],
+        ["2", "Run the complete, real, positive M1-M4 chain on real hardware — real CPE match, real AFFECTED verdict, real VERIFIED_VULNERABLE result, real authorized exploitation"],
+        ["3", "Deploy the full pipeline onto a Raspberry Pi 4 in its target field form factor"],
+        ["4", "Expand the verified-exploit registry beyond its current entries, each vetted with the same rigour as the existing ones"],
     ], widths=[0.8, 5.8])
 
-    add_division(doc, registry, CH, 4, "Future Work Beyond the Final Review")
+    add_division(doc, registry, CH, 4, "Future Work")
     add_para(doc, (
-        "Several extensions were deliberately scoped out of v1 to keep the current phase's claims "
-        "fully verifiable against real evidence, and remain candidates for future work rather than "
-        "abandoned ideas."
+        "Several extensions were deliberately scoped out of this version to keep every claim in this "
+        "report fully verifiable against real evidence, and remain candidates for future work rather "
+        "than abandoned ideas."
     ))
     add_bullet(doc, "**Cloud reporting (AWS).** Synchronizing session data to DynamoDB and S3 and "
                     "generating automated PDF reports via Lambda, as scoped in Chapter 4, remains the "
@@ -96,8 +93,8 @@ def build(doc, registry):
     add_bullet(doc, "**Formal evaluation against Hypotheses H1-H4** (Section 3.2), measured against the "
                     "metrics already defined in Table 3.1 — an expert-agreement study for WSPS, a "
                     "multi-device fingerprinting accuracy study, and a timed comparison against a manual "
-                    "multi-tool workflow — once the physical hardware acquisition in Phase A above is "
-                    "complete.")
+                    "multi-tool workflow — once physical access to a confirmed-vulnerable IoT device is "
+                    "available.")
     add_bullet(doc, "**Modbus behavioural fingerprinting,** extending Module 2's protocol coverage to "
                     "industrial/OT devices (PLCs, SCADA endpoints) by the same deterministic, non-ML "
                     "probing approach used for MQTT, CoAP, HTTP, and RTSP.")

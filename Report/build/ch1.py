@@ -147,7 +147,7 @@ def build(doc, registry):
                     "than synthetic or simulated data, and report results exactly as observed.")
 
     add_division(doc, registry, CH, 4, "Scope of the Project")
-    add_subdivision(doc, registry, CH, 4, 1, "In Scope for the Current Phase")
+    add_subdivision(doc, registry, CH, 4, 1, "In Scope")
     add_para(doc, (
         "The current release (v1) of PISA, which this report documents, implements six software "
         "modules, referred to throughout this report as M0 through M5, described in full in Chapter 4. "
@@ -163,7 +163,7 @@ def build(doc, registry):
         "device through RouterSploit and performs a gated exploitation attempt (M4). All of the above "
         "is presented and triggered through a single local Flask dashboard (M5)."
     ))
-    add_subdivision(doc, registry, CH, 4, 2, "Out of Scope for the Current Phase")
+    add_subdivision(doc, registry, CH, 4, 2, "Out of Scope")
     add_para(doc, (
         "Cloud-backed reporting and long-term storage (synchronization of session data to AWS "
         "DynamoDB/S3 and automated PDF report generation via AWS Lambda) is architecturally scoped "
@@ -229,8 +229,8 @@ def build(doc, registry):
         "the design of each of the six software modules in detail. Chapter 5 reports the results "
         "obtained to date, including real-hardware validation, an automated test-suite summary, and "
         "adversarial testing of the authorization gate, and discusses these results against the "
-        "related work identified in Chapter 2. Chapter 6 concludes the report and sets out the scope "
-        "of work remaining before the final project review."
+        "related work identified in Chapter 2. Chapter 6 concludes the report and sets out "
+        "recommended directions for future work."
     ))
     add_para(doc, (
         "A reader interested specifically in what has been built and proven, rather than in the full "

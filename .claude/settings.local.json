@@ -202,7 +202,18 @@
       "Bash(mkdir -p \"C:/Vivek's Workspace/Projects/Project Phase 1/Report/assets\")",
       "Bash(tasklist)",
       "Bash(where pdftoppm *)",
-      "Bash(where magick *)"
+      "Bash(where magick *)",
+      "Bash(ls -la pisa.db*)",
+      "Bash(find . -maxdepth 3 -iname \"*.db\")",
+      "Bash(powershell -NoProfile -Command \"Get-Process python,python3 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime,Path\")",
+      "Bash(powershell -NoProfile -Command \"Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue | Select-Object -First 5\")",
+      "Bash(PYTHONIOENCODING=utf-8 python \"C:/Users/vivek/AppData/Local/Temp/claude/C--Vivek-s-Workspace-Projects-Project-Phase-1/7a218b29-e4d7-471b-9566-4efd3b5ecc9d/scratchpad/dump_more.py\")",
+      "Bash(rm -f render_qa.py render_qa2.py render_qa3.py)",
+      "Bash(rm -rf qa_png)",
+      "PowerShell(Invoke-Item *)",
+      "Bash(PYTHONIOENCODING=utf-8 python -c ' *)",
+      "Bash(PYTHONIOENCODING=utf-8 python build_report.py)",
+      "Bash(PYTHONIOENCODING=utf-8 python export_pdf.py)"
     ]
   }
 }

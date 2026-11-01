@@ -48,7 +48,18 @@ def run_discovery(
     with get_connection(db_path) as conn:
         queries.mark_discovery_running(conn, network_id)
 
-    join = wifi_join.join_network(iface, ssid, password)
+    try:
+        join = wifi_join.join_network(iface, ssid, password)
+    except Exception as e:
+        with get_connection(db_path) as conn:
+            queries.mark_discovery_error(conn, network_id, str(e))
+            queries.insert_alert(
+                conn, session_id, "error", "discovery",
+                f"Failed to join {ssid}: {e}",
+                related_id=network_id, related_type="network",
+            )
+        return
+
     if not join["connected"]:
         with get_connection(db_path) as conn:
             queries.mark_discovery_error(conn, network_id, join["error"])

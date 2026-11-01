@@ -9,13 +9,13 @@ def build(doc, registry):
 
     add_division(doc, registry, CH, 1, "Implementation Status Summary")
     add_para(doc, (
-        "This chapter reports results exactly as observed at the current review point, following the "
+        "This chapter reports results exactly as observed, following the "
         "same discipline set out in Chapter 3: a result is reported as real only where it was obtained "
         "against live hardware, a live network, or a live external API, and is explicitly labelled "
         "where it is not. Table 5.1 summarizes the implementation status of every module introduced in "
         "Chapter 4 as a starting point for the detailed results that follow."
     ))
-    add_table_with_caption(doc, registry, CH, "Module implementation status at the current review", [
+    add_table_with_caption(doc, registry, CH, "Module implementation status", [
         ["Module", "Status", "Evidence tier"],
         ["M0 — WiFi assessment (beacon capture, WSPS, OUI-CVE)", "Implemented", "Real hardware"],
         ["M1 — Network discovery (join, ARP sweep, Nmap, mDNS)", "Implemented", "Real network"],
@@ -168,7 +168,7 @@ def build(doc, registry):
         "where WSPS correctly distinguished a weakly configured, though encrypted, real network from a "
         "hypothetical stronger one, without any active probing — though a single real session is not "
         "yet sufficient evidence to confirm Hypothesis H1's stronger claim of expert-level agreement, "
-        "which remains for the evaluation planned ahead of the final review (Chapter 6). RQ3 (can "
+        "which remains future evaluation work (Chapter 6). RQ3 (can "
         "non-ML, protocol-behavioural signatures identify a device at usable accuracy) is directly "
         "supported by the M2 result in Section 5.2.3: a confidence of 1.0 on a real IP camera obtained "
         "through deterministic, rule-traceable fusion rather than a learned classifier — consistent "
@@ -185,7 +185,7 @@ def build(doc, registry):
         "and targets already defined in Table 3.1, so that \"supported,\" \"partially supported,\" and "
         "\"not yet evaluated\" are read as this report defines them rather than informally."
     ))
-    add_table_with_caption(doc, registry, CH, "Hypothesis validation status at the current review", [
+    add_table_with_caption(doc, registry, CH, "Hypothesis validation status", [
         ["Hypothesis", "Status", "Basis"],
         ["H1 — WSPS grades agree with expert assessment", "Not yet formally evaluated",
          "A real WSPS grade (D, score 54) was produced correctly (Section 5.2.1); the multi-network expert-agreement study itself is scoped for Chapter 6"],
@@ -275,9 +275,9 @@ def build(doc, registry):
         "instances — those hypotheses ultimately require, and which Table 3.1's planned metrics are "
         "designed to collect. Second, **target availability**: the negative M1 result and the absence "
         "of a positive M4 exploitation result (Sections 5.2.2 and 5.2.5) both trace to the same "
-        "underlying constraint, that the specific devices authorized for testing during this phase did "
+        "underlying constraint, that the specific devices authorized for testing during this project did "
         "not include a confirmed-vulnerable IoT target; this is a constraint on what could be validated, "
-        "not a result suggesting the pipeline itself is incomplete, and is addressed directly by Phase A "
-        "of the roadmap in Chapter 6. Neither threat is treated as resolved by this report — both are "
+        "not a result suggesting the pipeline itself is incomplete, and is identified as a direction for "
+        "future work in Chapter 6. Neither threat is treated as resolved by this report — both are "
         "carried forward explicitly into Chapter 6 rather than left as an implicit caveat."
     ))
