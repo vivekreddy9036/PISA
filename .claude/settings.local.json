@@ -213,7 +213,15 @@
       "PowerShell(Invoke-Item *)",
       "Bash(PYTHONIOENCODING=utf-8 python -c ' *)",
       "Bash(PYTHONIOENCODING=utf-8 python build_report.py)",
-      "Bash(PYTHONIOENCODING=utf-8 python export_pdf.py)"
+      "Bash(PYTHONIOENCODING=utf-8 python export_pdf.py)",
+      "Bash(pdflatex --version)",
+      "WebFetch(domain:arxiv.org)",
+      "WebFetch(domain:www.sciencedirect.com)",
+      "WebFetch(domain:www.rit.edu)",
+      "WebFetch(domain:www.mdpi.com)",
+      "WebFetch(domain:dl.acm.org)",
+      "WebFetch(domain:www.researchgate.net)",
+      "WebFetch(domain:ieeexplore.ieee.org)"
     ]
   }
 }
